@@ -27,7 +27,6 @@ suspend fun CoroutineScope.noteApp(serverSocket: ServerSocket) {
                 CallId { Uuid.random().toString() },
                 DefaultExceptionHandler,
                 LoggerInterceptor(),
-                RespondedBodyEncode,
             ) {
                 notesLogin()
 
