@@ -5,6 +5,7 @@ import kio.postgres.types.PgTimestampTz
 import kio.postgres.types.PgText
 import kio.postgres.conn.PgConnection
 import kio.postgres.conn.TransactionScope
+import kio.postgres.conn.exec
 import kio.postgres.conn.param
 import kio.postgres.conn.query
 import kio.postgres.conn.transaction

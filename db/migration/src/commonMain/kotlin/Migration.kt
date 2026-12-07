@@ -3,8 +3,9 @@ import kio.note.db.migrations
 import kio.postgres.migration.MigrationResult
 import kio.postgres.migration.migrate
 import kio.postgres.conn.openPgConnection
+import kotlinx.coroutines.CoroutineScope
 
-suspend fun doMigration(): Boolean {
+suspend fun CoroutineScope.doMigration(): Boolean {
     val conn = openPgConnection(
         getEnv("POSTGRES_HOST") ?: error("POSTGRES_HOST not provide"),
         getEnv("POSTGRES_PORT")?.toIntOrNull() ?: error("POSTGRES_PORT not provide"),

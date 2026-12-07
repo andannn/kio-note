@@ -78,13 +78,14 @@ private suspend fun CoroutineScope.setupServer(
         }
 
         DataSourceType.LOCAL_DB -> {
+            val repo = Repository(createPgPool(env))
             httpServer(serverSocket = serverSocket) {
-                val repo = Repository(createPgPool(env))
                 block(repo)
             }
         }
 
         DataSourceType.PRODUCTION -> {
+            val repo = Repository(createPgPool(env))
             httpServer(
                 serverSocket = serverSocket,
                 loggingBackEnd = AsyncLoggingBackEnd(this, enableTrace = true),
@@ -96,7 +97,6 @@ private suspend fun CoroutineScope.setupServer(
                     )
                 },
             ) {
-                val repo = Repository(createPgPool(env))
                 block(repo)
             }
         }
@@ -113,7 +113,7 @@ private fun loadEnv() = Env(
     tlsKey = getEnv("TLS_KEY") ?: "",
 )
 
-private fun createPgPool(env: Env): PgConnectionPool {
+private fun CoroutineScope.createPgPool(env: Env): PgConnectionPool {
     return PgConnectionPool(3) {
         openPgConnection(
             env.postgresHost,
