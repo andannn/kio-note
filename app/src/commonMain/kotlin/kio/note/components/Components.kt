@@ -182,21 +182,18 @@ fun TagConsumer<*>.noteContent(note: Note, focusTitle: Boolean = false) {
         }
 
         div(classes = "note-header") {
-            textArea(classes = "note-title") {
+            textInput(classes = "note-title") {
                 name = "title"
-                rows = "1"
+                value = note.title
                 hxPatch = "/notes/${note.id}/title"
                 hxTrigger = "input changed delay:500ms"
                 hxSwap = "none"
-                attributes["oninput"] = "resizeTextBlock(this)"
                 attributes["onkeydown"] = "handleTitleKeyDown(event, this)"
                 attributes["data-note-id"] = note.id.toString()
                 this.autoFocus = focusTitle
                 if (focusTitle) {
                     attributes["onfocus"] = "this.select(); this.removeAttribute('onfocus')"
                 }
-
-                +note.title
             }
             noteTags(note.id, note.tags)
         }

@@ -170,9 +170,10 @@ function deleteBlock(element, noteId, blockId) {
 }
 
 function handleTitleKeyDown(event, input) {
-    if (event.key === 'Enter' && event.shiftKey) {
+    if (event.isComposing) return
+
+    if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault()
-        console.log("event ", event)
 
         const noteId = input.dataset.noteId
 
@@ -372,7 +373,7 @@ function resizeTextBlock(textarea) {
 }
 
 function resizeTextBlocks(root = document) {
-    root.querySelectorAll('textarea.text-block, textarea.note-title').forEach(resizeTextBlock)
+    root.querySelectorAll('textarea.text-block').forEach(resizeTextBlock)
     root.querySelectorAll('.text-block').forEach(resizeTextBlock)
 }
 
