@@ -9,6 +9,7 @@ import kio.http.trace
 import kio.note.util.compressImageSourceToWebp
 import kio.note.util.fileSink
 import kotlinx.coroutines.currentCoroutineContext
+import kio.note.database.NewBlockRecord
 import kio.note.database.NoteBlockEntity
 import kio.note.database.NoteFolderEntity
 import kio.note.database.NoteUserEntity
@@ -20,6 +21,7 @@ import kio.note.database.changeNoteFolder
 import kio.note.database.changeNoteFolderName
 import kio.note.database.changeNoteTitle
 import kio.note.database.createBlockAfter
+import kio.note.database.createBlocksAfter
 import kio.note.database.createNewNoteFolder
 import kio.note.database.createNoteForUser
 import kio.note.database.deleteSession
@@ -41,10 +43,12 @@ import kio.note.database.getUserIdBySessionId
 import kio.note.database.removeNoteTagAndReturnUpdated
 import kio.note.database.saveCheckedToBlock
 import kio.note.database.saveImageToBlockAndChangeTypeToImage
+import kio.note.database.saveIndentToBlock
 import kio.note.database.updateContentForTextBlock
 import kio.note.database.updateImageBlock
 import kio.note.database.updateNoteBlock
 import kio.note.util.Config
+import kio.note.util.ParsedMarkdownBlock
 import kio.note.util.hashPassword
 import kio.note.util.removeFile
 import kio.postgres.conn.PgConnectionPool
@@ -64,7 +68,12 @@ enum class BlockType {
     TEXT,
     IMAGE,
     TASK_LIST_ITEM,
+    BULLET_LIST_ITEM,
+    ORDERED_LIST_ITEM,
     CODE,
+    HR,
+    QUOTE,
+    TABLE,
     ;
 
     fun isTextBlock(): Boolean {
@@ -76,7 +85,12 @@ enum class BlockType {
                 this == H6 ||
                 this == TEXT ||
                 this == CODE ||
-                this == TASK_LIST_ITEM
+                this == TASK_LIST_ITEM ||
+                this == BULLET_LIST_ITEM ||
+                this == ORDERED_LIST_ITEM ||
+                this == HR ||
+                this == QUOTE ||
+                this == TABLE
     }
 
     companion object {
@@ -121,6 +135,7 @@ sealed interface NoteBlock {
         data class H5(override val blockId: Long, override val text: String) : Text(blockId, text)
         data class H6(override val blockId: Long, override val text: String) : Text(blockId, text)
         data class Content(override val blockId: Long, override val text: String) : Text(blockId, text)
+        data class Quote(override val blockId: Long, override val text: String) : Text(blockId, text)
     }
 
     data class Image(
@@ -134,10 +149,114 @@ sealed interface NoteBlock {
         val text: String,
     ) : NoteBlock
 
+    data class BulletListItem(
+        override val blockId: Long,
+        val indent: Int,
+        val text: String,
+    ) : NoteBlock
+
+    data class OrderedListItem(
+        override val blockId: Long,
+        val indent: Int,
+        val text: String,
+    ) : NoteBlock
+
     data class Code(
         override val blockId: Long,
         val text: String,
     ): NoteBlock
+
+    data class Hr(
+        override val blockId: Long,
+    ) : NoteBlock
+
+    data class Table(
+        override val blockId: Long,
+        val rows: List<List<String>>,
+    ) : NoteBlock
+}
+
+fun encodeTableRowsJson(rows: List<List<String>>): String {
+    fun escapeJson(value: String): String = buildString(value.length + 2) {
+        append('"')
+        for (ch in value) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(ch)
+            }
+        }
+        append('"')
+    }
+    val rowsJson = rows.joinToString(",") { row ->
+        row.joinToString(",", prefix = "[", postfix = "]") { escapeJson(it) }
+    }
+    return """{"rows":[$rowsJson]}"""
+}
+
+fun parseTableRows(textContent: String?): List<List<String>> {
+    val defaultRows = listOf(listOf("", ""), listOf("", ""))
+    if (textContent.isNullOrBlank()) return defaultRows
+
+    val rowsStart = textContent.indexOf('[', textContent.indexOf("\"rows\"").coerceAtLeast(0))
+    if (rowsStart == -1) return defaultRows
+
+    val parsed = mutableListOf<List<String>>()
+    var currentRow: MutableList<String>? = null
+    var i = rowsStart + 1
+    val len = textContent.length
+
+    while (i < len) {
+        when (val ch = textContent[i]) {
+            '[' -> {
+                currentRow = mutableListOf()
+                i++
+            }
+            ']' -> {
+                if (currentRow != null) {
+                    parsed.add(currentRow)
+                    currentRow = null
+                    i++
+                } else {
+                    break
+                }
+            }
+            '"' -> {
+                i++
+                val sb = StringBuilder()
+                while (i < len) {
+                    val c = textContent[i]
+                    if (c == '\\' && i + 1 < len) {
+                        when (val esc = textContent[i + 1]) {
+                            'n' -> sb.append('\n')
+                            'r' -> sb.append('\r')
+                            't' -> sb.append('\t')
+                            '\\', '"', '/' -> sb.append(esc)
+                            'u' if i + 5 < len -> {
+                                textContent.substring(i + 2, i + 6).toIntOrNull(16)?.let { sb.append(it.toChar()) }
+                                i += 4
+                            }
+                            else -> sb.append(esc)
+                        }
+                        i += 2
+                    } else if (c == '"') {
+                        i++
+                        break
+                    } else {
+                        sb.append(c)
+                        i++
+                    }
+                }
+                currentRow?.add(sb.toString())
+            }
+            else -> i++
+        }
+    }
+
+    return parsed.takeIf { it.isNotEmpty() && it.first().isNotEmpty() } ?: defaultRows
 }
 
 fun Repository(pgPool: PgConnectionPool): Repository = RepositoryImpl(pgPool)
@@ -160,13 +279,15 @@ interface Repository {
     suspend fun getNoteBlocksFlow(userId: Long, id: Long): Flow<NoteBlock>
     suspend fun changeNoteTitleById(userId: Long, id: Long, title: String): Note?
     suspend fun deleteNoteById(userId: Long, id: Long)
-    suspend fun addBlockAfter(userId: Long, noteId: Long, blockId: Long?, type: BlockType): NoteBlock?
+    suspend fun addBlockAfter(userId: Long, noteId: Long, blockId: Long?, type: BlockType, indent: Int = 0): NoteBlock?
+    suspend fun addBlocksAfter(userId: Long, noteId: Long, blockId: Long?, blocks: List<ParsedMarkdownBlock>): List<NoteBlock>?
     suspend fun updateNoteBlock(userId: Long, noteId: Long, blockId: Long, type: BlockType, textContent: String, extra: Any?): NoteBlock?
     suspend fun deleteBlock(userId: Long, noteId: Long, noteBlockId: Long)
     suspend fun saveImageToImageBlock(userId: Long, noteId: Long, noteBlockId: Long, fileSource: AsyncRawSource): NoteBlock.Image?
     suspend fun saveImageAndChangeBlockTypeToImage(userId: Long, noteId: Long, noteBlockId: Long, fileSource: AsyncRawSource): NoteBlock.Image?
     suspend fun saveTextToTextBlock(userId: Long, noteId: Long, noteBlockId: Long, content: String): NoteBlock.Text?
     suspend fun saveCheckedToTaskListItemBlock(userId: Long, noteId: Long, noteBlockId: Long, checked: Boolean): NoteBlock.TaskListItem?
+    suspend fun saveIndentToBlock(userId: Long, noteId: Long, noteBlockId: Long, indent: Int): NoteBlock?
 
     // folder
     suspend fun getNoteFolderById(userId: Long, folderId: Long): NoteFolder?
@@ -274,10 +395,29 @@ private class RepositoryImpl(
         userId: Long,
         noteId: Long,
         blockId: Long?,
-        type: BlockType
+        type: BlockType,
+        indent: Int,
     ): NoteBlock? {
-        val block = pgPool.useConnection { it.createBlockAfter(userId, noteId, type.toEntityType(), blockId) }
+        val block = pgPool.useConnection { it.createBlockAfter(userId, noteId, type.toEntityType(), blockId, indent) }
         return block?.toNoteBlock()
+    }
+
+    override suspend fun addBlocksAfter(
+        userId: Long,
+        noteId: Long,
+        blockId: Long?,
+        blocks: List<ParsedMarkdownBlock>,
+    ): List<NoteBlock>? {
+        val records = blocks.map {
+            NewBlockRecord(
+                type = it.type.toEntityType(),
+                textContent = it.textContent,
+                checked = it.checked,
+                indent = it.indent,
+            )
+        }
+        val created = pgPool.useConnection { it.createBlocksAfter(userId, noteId, blockId, records) }
+        return created?.map { it.toNoteBlock() }
     }
 
     override suspend fun updateNoteBlock(
@@ -359,6 +499,16 @@ private class RepositoryImpl(
             ?.toNoteBlock() as? NoteBlock.TaskListItem
     }
 
+    override suspend fun saveIndentToBlock(
+        userId: Long,
+        noteId: Long,
+        noteBlockId: Long,
+        indent: Int
+    ): NoteBlock? {
+        return pgPool.useConnection { it.saveIndentToBlock(userId, noteId, noteBlockId, indent) }
+            ?.toNoteBlock()
+    }
+
     override suspend fun getNoteFolderById(userId: Long, folderId: Long): NoteFolder? {
         return pgPool.useConnection {
             noteWithFolderRowToModels(it.getNoteFolderById(userId, folderId)).firstOrNull()
@@ -419,6 +569,7 @@ private fun noteWithBlockRowToModels(
                     textContent = item.textContent,
                     imageUrl = item.imageUrl,
                     checked = item.checked!!,
+                    indent = item.indent!!,
                 ).toNoteBlock()
             }
         )
@@ -434,7 +585,12 @@ private fun NoteBlockEntity.toNoteBlock(): NoteBlock = when (type) {
     NoteBlockEntity.BLOCK_TYPE_TEXT -> NoteBlock.Text.Content(blockId = id, textContent ?: "")
     NoteBlockEntity.BLOCK_TYPE_IMAGE -> NoteBlock.Image(blockId = id, imageUrl)
     NoteBlockEntity.BLOCK_TYPE_TASK_LIST_ITEM -> NoteBlock.TaskListItem(blockId = id, checked, textContent ?: "")
+    NoteBlockEntity.BLOCK_TYPE_BULLET_LIST_ITEM -> NoteBlock.BulletListItem(blockId = id, indent, textContent ?: "")
+    NoteBlockEntity.BLOCK_TYPE_ORDERED_LIST_ITEM -> NoteBlock.OrderedListItem(blockId = id, indent, textContent ?: "")
     NoteBlockEntity.BLOCK_TYPE_CODE -> NoteBlock.Code(blockId = id, textContent ?: "")
+    NoteBlockEntity.BLOCK_TYPE_HR -> NoteBlock.Hr(blockId = id)
+    NoteBlockEntity.BLOCK_TYPE_QUOTE -> NoteBlock.Text.Quote(blockId = id, textContent ?: "")
+    NoteBlockEntity.BLOCK_TYPE_TABLE -> NoteBlock.Table(blockId = id, parseTableRows(textContent))
     else -> error("not valid block type $type")
 }
 
@@ -449,7 +605,12 @@ private fun BlockType.toEntityType(): String {
         BlockType.H5 -> NoteBlockEntity.BLOCK_TYPE_H5
         BlockType.H6 -> NoteBlockEntity.BLOCK_TYPE_H6
         BlockType.TASK_LIST_ITEM -> NoteBlockEntity.BLOCK_TYPE_TASK_LIST_ITEM
+        BlockType.BULLET_LIST_ITEM -> NoteBlockEntity.BLOCK_TYPE_BULLET_LIST_ITEM
+        BlockType.ORDERED_LIST_ITEM -> NoteBlockEntity.BLOCK_TYPE_ORDERED_LIST_ITEM
         BlockType.CODE -> NoteBlockEntity.BLOCK_TYPE_CODE
+        BlockType.HR -> NoteBlockEntity.BLOCK_TYPE_HR
+        BlockType.QUOTE -> NoteBlockEntity.BLOCK_TYPE_QUOTE
+        BlockType.TABLE -> NoteBlockEntity.BLOCK_TYPE_TABLE
     }
 }
 

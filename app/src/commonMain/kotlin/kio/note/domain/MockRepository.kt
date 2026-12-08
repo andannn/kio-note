@@ -2,6 +2,7 @@ package kio.note.domain
 
 import kio.async.AsyncRawSource
 import kio.note.domain.NoteBlock.*
+import kio.note.util.ParsedMarkdownBlock
 import kio.note.domain.NoteBlock.Text.*
 import kio.note.util.Config
 import kotlinx.coroutines.flow.Flow
@@ -171,7 +172,8 @@ class MockRepositoryImpl : Repository {
         userId: Long,
         noteId: Long,
         blockId: Long?,
-        type: BlockType
+        type: BlockType,
+        indent: Int,
     ): NoteBlock? {
         val note = findNote(noteId) ?: return null
         val index = if (blockId == null) 0 else {
@@ -179,9 +181,33 @@ class MockRepositoryImpl : Repository {
             if (previous == -1) return null
             previous + 1
         }
-        val newBlock = createBlock(nextBlockId++, type, "", null)
+        val newBlock = createBlock(nextBlockId++, type, "", indent)
         note.blocks.add(index, newBlock)
         return newBlock
+    }
+
+    override suspend fun addBlocksAfter(
+        userId: Long,
+        noteId: Long,
+        blockId: Long?,
+        blocks: List<ParsedMarkdownBlock>,
+    ): List<NoteBlock>? {
+        val note = findNote(noteId) ?: return null
+        val index = if (blockId == null) 0 else {
+            val previous = note.blocks.indexOfFirst { it.blockId == blockId }
+            if (previous == -1) return null
+            previous + 1
+        }
+        val newBlocks = blocks.map { parsed ->
+            val extra: Any? = when (parsed.type) {
+                BlockType.TASK_LIST_ITEM -> parsed.checked
+                BlockType.BULLET_LIST_ITEM, BlockType.ORDERED_LIST_ITEM -> parsed.indent
+                else -> null
+            }
+            createBlock(nextBlockId++, parsed.type, parsed.textContent, extra)
+        }
+        note.blocks.addAll(index, newBlocks)
+        return newBlocks
     }
 
     override suspend fun updateNoteBlock(
@@ -286,6 +312,24 @@ class MockRepositoryImpl : Repository {
         return newBlock
     }
 
+    override suspend fun saveIndentToBlock(
+        userId: Long,
+        noteId: Long,
+        noteBlockId: Long,
+        indent: Int
+    ): NoteBlock? {
+        val note = findNote(noteId) ?: return null
+        val noteBlockIndex = note.blocks.indexOfFirst { it.blockId == noteBlockId }
+        if (noteBlockIndex == -1) return null
+        val newBlock = when (val oldBlock = note.blocks[noteBlockIndex]) {
+            is NoteBlock.BulletListItem -> oldBlock.copy(indent = indent)
+            is NoteBlock.OrderedListItem -> oldBlock.copy(indent = indent)
+            else -> return null
+        }
+        note.blocks[noteBlockIndex] = newBlock
+        return newBlock
+    }
+
     override suspend fun getNoteFolderById(userId: Long, folderId: Long): NoteFolder? {
         return folders.firstOrNull { it.id == folderId }?.snapshot()
     }
@@ -325,7 +369,12 @@ class MockRepositoryImpl : Repository {
         BlockType.H6 -> H6(id, text)
         BlockType.IMAGE -> Image(id, null)
         BlockType.TASK_LIST_ITEM -> TaskListItem(id, extra == true, text)
+        BlockType.BULLET_LIST_ITEM -> BulletListItem(id, (extra as? Int) ?: 0, text)
+        BlockType.ORDERED_LIST_ITEM -> OrderedListItem(id, (extra as? Int) ?: 0, text)
         BlockType.CODE -> Code(id, text)
+        BlockType.HR -> Hr(id)
+        BlockType.QUOTE -> Quote(id, text)
+        BlockType.TABLE -> Table(id, parseTableRows(text))
     }
 
     private fun NoteBlock.Text.copyText(content: String): NoteBlock.Text = when (this) {
@@ -336,5 +385,6 @@ class MockRepositoryImpl : Repository {
         is NoteBlock.Text.H4 -> this.copy(text = content)
         is NoteBlock.Text.H5 -> this.copy(text = content)
         is NoteBlock.Text.H6 -> this.copy(text = content)
+        is NoteBlock.Text.Quote -> this.copy(text = content)
     }
 }

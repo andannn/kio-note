@@ -230,8 +230,24 @@ fun TagConsumer<*>.noteBlock(noteId: Long, block: NoteBlock, autoFocus: Boolean 
                 taskListItemBlock(noteId, block, autoFocus)
             }
 
+            is NoteBlock.BulletListItem -> {
+                bulletListItemBlock(noteId, block, autoFocus)
+            }
+
+            is NoteBlock.OrderedListItem -> {
+                orderedListItemBlock(noteId, block, autoFocus)
+            }
+
             is NoteBlock.Code -> {
                 codeNoteBlock(noteId, block, autoFocus)
+            }
+
+            is NoteBlock.Hr -> {
+                hrNoteBlock(noteId, block, autoFocus)
+            }
+
+            is NoteBlock.Table -> {
+                tableNoteBlock(noteId, block, autoFocus)
             }
         }
 
@@ -303,7 +319,7 @@ private fun TagConsumer<*>.imageNoteBlock(
         attributes["data-note-id"] = noteId.toString()
         attributes["data-block-id"] = block.blockId.toString()
 
-        attributes["onkeydown"] = "handleImageBlockKeyDown(event, this)"
+        attributes["onkeydown"] = "handleTextBlockKeyDown(event, this)"
 
         if (autoFocus) {
             attributes["autofocus"] = "autofocus"
@@ -405,6 +421,38 @@ private fun TagConsumer<*>.taskListItemBlock(
     }
 }
 
+private fun TagConsumer<*>.bulletListItemBlock(
+    noteId: Long,
+    block: NoteBlock.BulletListItem,
+    autoFocus: Boolean = false,
+) {
+    div(classes = "bullet-list-item") {
+        attributes["style"] = "--indent: ${block.indent}"
+        attributes["data-indent"] = block.indent.toString()
+
+        span(classes = "bullet-list-marker") {
+            attributes["aria-hidden"] = "true"
+        }
+
+        textArea(classes = "text-block text-content bullet-list-text") {
+            id = "block-input-${block.blockId}"
+            this.autoFocus = autoFocus
+            rows = "1"
+            name = "text"
+            hxPost = "/notes/$noteId/blocks/${block.blockId}/text"
+            hxTrigger = "input changed delay:1s"
+            hxSwap = "none"
+
+            attributes["data-note-id"] = noteId.toString()
+            attributes["data-block-id"] = block.blockId.toString()
+
+            attributes["onkeydown"] = "handleTextBlockKeyDown(event, this)"
+
+            +block.text
+        }
+    }
+}
+
 private fun TagConsumer<*>.codeNoteBlock(
     noteId: Long,
     block: NoteBlock.Code,
@@ -420,7 +468,7 @@ private fun TagConsumer<*>.codeNoteBlock(
         attributes["aria-label"] = "Code block"
         attributes["data-note-id"] = noteId.toString()
         attributes["data-block-id"] = block.blockId.toString()
-        attributes["onkeydown"] = "handleCodeBlockKeyDown(event, this)"
+        attributes["onkeydown"] = "handleTextBlockKeyDown(event, this)"
 
         div(classes = "block-toolbar") {
             button(classes = "block-toolbar-action", type = ButtonType.button) {
@@ -454,6 +502,128 @@ private fun TagConsumer<*>.codeNoteBlock(
     }
 }
 
+private fun TagConsumer<*>.orderedListItemBlock(
+    noteId: Long,
+    block: NoteBlock.OrderedListItem,
+    autoFocus: Boolean = false,
+) {
+    div(classes = "ordered-list-item") {
+        attributes["style"] = "--indent: ${block.indent}"
+        attributes["data-indent"] = block.indent.toString()
+
+        span(classes = "ordered-list-marker") {
+            attributes["aria-hidden"] = "true"
+            +"1."
+        }
+
+        textArea(classes = "text-block text-content ordered-list-text") {
+            id = "block-input-${block.blockId}"
+            this.autoFocus = autoFocus
+            rows = "1"
+            name = "text"
+            hxPost = "/notes/$noteId/blocks/${block.blockId}/text"
+            hxTrigger = "input changed delay:1s"
+            hxSwap = "none"
+
+            attributes["data-note-id"] = noteId.toString()
+            attributes["data-block-id"] = block.blockId.toString()
+
+            attributes["onkeydown"] = "handleTextBlockKeyDown(event, this)"
+
+            +block.text
+        }
+    }
+}
+
+private fun TagConsumer<*>.hrNoteBlock(
+    noteId: Long,
+    block: NoteBlock.Hr,
+    autoFocus: Boolean = false,
+) {
+    div(classes = "hr-block") {
+        attributes["tabindex"] = "-1"
+        attributes["onclick"] = "this.focus()"
+        attributes["data-note-id"] = noteId.toString()
+        attributes["data-block-id"] = block.blockId.toString()
+        attributes["onkeydown"] = "handleTextBlockKeyDown(event, this)"
+        if (autoFocus) {
+            attributes["autofocus"] = "autofocus"
+        }
+        hr(classes = "hr-line") {}
+    }
+}
+
+private fun TagConsumer<*>.tableNoteBlock(
+    noteId: Long,
+    block: NoteBlock.Table,
+    autoFocus: Boolean = false,
+) {
+    val tableRows = block.rows.ifEmpty { listOf(listOf("", ""), listOf("", "")) }
+    div(classes = "table-block") {
+        attributes["tabindex"] = "-1"
+        attributes["data-note-id"] = noteId.toString()
+        attributes["data-block-id"] = block.blockId.toString()
+        attributes["onkeydown"] = "handleTextBlockKeyDown(event, this)"
+
+        div(classes = "block-toolbar") {
+            button(classes = "block-toolbar-action", type = ButtonType.button) {
+                attributes["onclick"] = "addTableRow(this.closest('.table-block'))"
+                +"+ Row"
+            }
+            button(classes = "block-toolbar-action", type = ButtonType.button) {
+                attributes["onclick"] = "addTableCol(this.closest('.table-block'))"
+                +"+ Col"
+            }
+            button(classes = "block-toolbar-action", type = ButtonType.button) {
+                attributes["onclick"] = "removeTableRow(this.closest('.table-block'))"
+                +"- Row"
+            }
+            button(classes = "block-toolbar-action", type = ButtonType.button) {
+                attributes["onclick"] = "removeTableCol(this.closest('.table-block'))"
+                +"- Col"
+            }
+        }
+
+        div(classes = "table-scroll") {
+            table(classes = "note-table") {
+                thead {
+                    tr {
+                        tableRows.first().forEachIndexed { colIndex, cell ->
+                            th {
+                                textArea(classes = "table-cell-input table-cell-header") {
+                                    rows = "1"
+                                    if (autoFocus && colIndex == 0) {
+                                        this.autoFocus = true
+                                    }
+                                    attributes["oninput"] = "scheduleTableSave(this.closest('.table-block'))"
+                                    attributes["onkeydown"] = "handleTableCellKeyDown(event, this)"
+                                    +cell
+                                }
+                            }
+                        }
+                    }
+                }
+                tbody {
+                    tableRows.drop(1).forEach { row ->
+                        tr {
+                            row.forEach { cell ->
+                                td {
+                                    textArea(classes = "table-cell-input") {
+                                        rows = "1"
+                                        attributes["oninput"] = "scheduleTableSave(this.closest('.table-block'))"
+                                        attributes["onkeydown"] = "handleTableCellKeyDown(event, this)"
+                                        +cell
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun TagConsumer<*>.textNoteBlock(
     noteId: Long,
     block: NoteBlock.Text,
@@ -467,6 +637,7 @@ private fun TagConsumer<*>.textNoteBlock(
         is NoteBlock.Text.H4 -> "text-block text-t4"
         is NoteBlock.Text.H5 -> "text-block text-t5"
         is NoteBlock.Text.H6 -> "text-block text-t6"
+        is NoteBlock.Text.Quote -> "text-block text-quote"
     }
     textArea(classes = blockClass) {
         id = "block-input-${block.blockId}"
@@ -497,6 +668,11 @@ private val blockTypes = listOf(
     "text",
     "image",
     "task_list_item",
+    "bullet_list_item",
+    "ordered_list_item",
+    "hr",
+    "quote",
+    "table",
 )
 
 private fun TagConsumer<*>.folderSectionOptionsMenu() {
@@ -647,8 +823,29 @@ private fun TagConsumer<*>.addBlockMenu(
                         "text" -> +"Text"
                         "image" -> +"Image"
                         "task_list_item" -> +"TODO List"
+                        "bullet_list_item" -> +"Bullet List"
+                        "ordered_list_item" -> +"Ordered List"
+                        "hr" -> +"Divider"
+                        "quote" -> +"Quote"
+                        "table" -> +"Table"
                     }
                 }
+            }
+
+            hr {}
+
+            label(classes = "menu-item") {
+                +"Import Markdown (File)"
+                input(type = InputType.file) {
+                    attributes["accept"] = ".md,text/markdown,text/plain"
+                    attributes["style"] = "display: none"
+                    attributes["onchange"] = "importMarkdownFromFile(this, $noteId, $blockId)"
+                }
+            }
+
+            button(classes = "menu-item", type = ButtonType.button) {
+                attributes["onclick"] = "importMarkdownFromClipboard(this, $noteId, $blockId)"
+                +"Import Markdown (Clipboard)"
             }
         }
     }

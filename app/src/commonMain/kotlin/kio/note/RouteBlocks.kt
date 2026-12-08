@@ -17,6 +17,8 @@ import kio.http.route
 import kio.note.components.noteBlock
 import kio.note.domain.BlockType
 import kio.note.domain.Repository
+import kio.note.domain.encodeTableRowsJson
+import kio.note.util.parseMarkdownBlocks
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -31,8 +33,10 @@ fun Route.noteBlockOperations() {
             post("upload-image") { call -> call.handleUploadImageBlock() }
             post("paste-image") { call -> call.handlePasteImageToTextBlock() }
             post("after") { call -> call.handleAddBlockAfter() }
+            post("import-markdown") { call -> call.handleImportMarkdownAfter() }
             post("type") { call -> call.handleChangeTextBlockType() }
             post("checkbox") { call -> call.handleChangeCheckBox() }
+            post("indent") { call -> call.handleChangeBlockIndent() }
         }
     }
 }
@@ -168,7 +172,8 @@ private suspend fun CallContext.handleAddBlockAfter() {
         return
     }
 
-    val newBlock = repo.addBlockAfter(userId = requireSession().userId, noteId, noteBlockId, blockType)
+    val indent = requestParameters["indent"]?.toIntOrNull()?.coerceIn(0, 6) ?: 0
+    val newBlock = repo.addBlockAfter(userId = requireSession().userId, noteId, noteBlockId, blockType, indent)
     if (newBlock == null) {
         respond(HttpStatusCode.NotFound)
         return
@@ -176,6 +181,40 @@ private suspend fun CallContext.handleAddBlockAfter() {
 
     respondHtml {
         noteBlock(noteId, newBlock, autoFocus = true)
+    }
+}
+
+context(repo: Repository)
+private suspend fun CallContext.handleImportMarkdownAfter() {
+    val noteId = requireNoteId()
+    val noteBlockId = requireBlockId()
+    val markdown = receiveFormParameters()["markdown"]
+    if (markdown == null) {
+        respond(HttpStatusCode.BadRequest)
+        return
+    }
+
+    val parsedBlocks = parseMarkdownBlocks(markdown)
+    if (parsedBlocks.isEmpty()) {
+        respond(HttpStatusCode.NoContent)
+        return
+    }
+
+    val newBlocks = repo.addBlocksAfter(
+        userId = requireSession().userId,
+        noteId = noteId,
+        blockId = noteBlockId,
+        blocks = parsedBlocks,
+    )
+    if (newBlocks == null) {
+        respond(HttpStatusCode.NotFound)
+        return
+    }
+
+    respondHtml {
+        newBlocks.forEach { block ->
+            noteBlock(noteId, block)
+        }
     }
 }
 
@@ -192,6 +231,24 @@ private suspend fun CallContext.handleChangeCheckBox() {
     respondHtml {
         noteBlock(noteId, block)
     }
+}
+
+context(repo: Repository)
+private suspend fun CallContext.handleChangeBlockIndent() {
+    val noteId = requireNoteId()
+    val noteBlockId = requireBlockId()
+    val indent = receiveFormParameters()["indent"]?.toIntOrNull()?.coerceIn(0, 6)
+    if (indent == null) {
+        respond(HttpStatusCode.BadRequest, "invalid indent")
+        return
+    }
+
+    val block = repo.saveIndentToBlock(userId = requireSession().userId, noteId, noteBlockId, indent)
+    if (block == null) {
+        respond(HttpStatusCode.NotFound)
+        return
+    }
+    respond(HttpStatusCode.OK)
 }
 
 context(repo: Repository)
@@ -235,6 +292,25 @@ private fun parseBlockTypeAndTextContent(text: String): Triple<BlockType?, Strin
         text.startsWith("[x]") -> Triple(BlockType.TASK_LIST_ITEM, text.removePrefix("[x]"), true)
         text.startsWith("[ ]") -> Triple(BlockType.TASK_LIST_ITEM, text.removePrefix("[ ]"), false)
         text.startsWith("```") -> Triple(BlockType.CODE, text.removePrefix("```"), null)
+        text == "---" -> Triple(BlockType.HR, "", null)
+        text.startsWith("-") -> Triple(BlockType.BULLET_LIST_ITEM, text.removePrefix("-").removePrefix(" "), null)
+        orderedListPrefixRegex.containsMatchIn(text) -> Triple(
+            BlockType.ORDERED_LIST_ITEM,
+            text.replaceFirst(orderedListPrefixRegex, ""),
+            null
+        )
+        text.startsWith(">") -> Triple(BlockType.QUOTE, text.removePrefix(">").removePrefix(" "), null)
+        tablePipeShortcutRegex.matches(text) -> Triple(BlockType.TABLE, parsePipeRowToTableJson(text), null)
         else -> Triple(BlockType.TEXT, text, null)
     }
+}
+
+private val orderedListPrefixRegex = Regex("""^\d+\. ?""")
+private val tablePipeShortcutRegex = Regex("""^\|.+\|$""")
+
+private fun parsePipeRowToTableJson(text: String): String {
+    val header = text.removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
+        .ifEmpty { listOf("", "") }
+    val emptyRow = List(header.size) { "" }
+    return encodeTableRowsJson(listOf(header, emptyRow))
 }

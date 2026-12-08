@@ -10,6 +10,7 @@ val migrations get() = listOf(
     migration_3,
     migration_4,
     migration_5,
+    migration_6,
 )
 
 suspend fun PgConnection.dropAllTables() {
@@ -138,5 +139,14 @@ val migration_5 = Migration(
     sql = """
 alter table notes
 add column tags text[] not null default '{}';
+    """.trimIndent()
+)
+
+val migration_6 = Migration(
+    version = 6,
+    name = "migration_6",
+    sql = """
+alter table note_blocks
+add column indent integer not null default 0;
     """.trimIndent()
 )

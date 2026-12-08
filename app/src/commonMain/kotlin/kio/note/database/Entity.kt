@@ -2,6 +2,7 @@ package kio.note.database
 
 import kio.postgres.types.PgArray
 import kio.postgres.types.PgBool
+import kio.postgres.types.PgInt4
 import kio.postgres.types.PgInt8
 import kio.postgres.types.PgText
 import kio.postgres.types.PgTimestampTz
@@ -24,6 +25,8 @@ data class NoteBlockEntity(
     val imageUrl: PgText?,
     @SerialName("checked")
     val checked: PgBool,
+    @SerialName("indent")
+    val indent: PgInt4,
 ) {
     companion object {
         const val BLOCK_TYPE_TEXT = "text"
@@ -35,7 +38,12 @@ data class NoteBlockEntity(
         const val BLOCK_TYPE_H5 = "h5"
         const val BLOCK_TYPE_H6 = "h6"
         const val BLOCK_TYPE_TASK_LIST_ITEM = "task-list-item"
+        const val BLOCK_TYPE_BULLET_LIST_ITEM = "bullet-list-item"
+        const val BLOCK_TYPE_ORDERED_LIST_ITEM = "ordered-list-item"
         const val BLOCK_TYPE_CODE = "code"
+        const val BLOCK_TYPE_HR = "hr"
+        const val BLOCK_TYPE_QUOTE = "quote"
+        const val BLOCK_TYPE_TABLE = "table"
     }
 }
 

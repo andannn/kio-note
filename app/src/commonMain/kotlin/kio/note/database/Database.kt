@@ -1,5 +1,6 @@
 package kio.note.database
 
+import kio.postgres.types.PgInt4
 import kio.postgres.types.PgInt8
 import kio.postgres.types.PgTimestampTz
 import kio.postgres.types.PgText
@@ -12,6 +13,7 @@ import kio.postgres.conn.transaction
 import kio.postgres.types.PgArray
 import kio.postgres.types.PgBool
 import kio.postgres.types.PostgresBoolSerializer
+import kio.postgres.types.PostgresInt4Serializer
 import kio.postgres.types.PostgresInt8Serializer
 import kio.postgres.types.PostgresTextSerializer
 import kotlinx.coroutines.flow.Flow
@@ -116,6 +118,55 @@ suspend fun PgConnection.createNoteForUser(title: PgText, userId: Long): NotesEn
     return ret.firstOrNull() ?: error("note create failed")
 }
 
+data class NewBlockRecord(
+    val type: String,
+    val textContent: String,
+    val checked: Boolean = false,
+    val indent: Int = 0,
+)
+
+/**
+ * add multiple blocks in order after [afterBlockId] (or at head if null)
+ */
+suspend fun PgConnection.createBlocksAfter(
+    userId: Long,
+    noteId: Long,
+    afterBlockId: Long?,
+    blocks: List<NewBlockRecord>,
+): List<NoteBlockEntity>? = transaction { t ->
+    if (!t.noteBelongsToUser(userId, noteId)) return@transaction null
+    if (blocks.isEmpty()) return@transaction emptyList()
+
+    val sortOrders = t.findInsertSortOrders(noteId, afterBlockId, blocks.size) ?: return@transaction null
+    val created = mutableListOf<NoteBlockEntity>()
+    for ((index, block) in blocks.withIndex()) {
+        val ret: Flow<NoteBlockEntity> = t.query(
+            """
+                insert into note_blocks(
+                    note_id,
+                    type,
+                    sort_order,
+                    text_content,
+                    checked,
+                    indent
+                )
+                values ($1, $2, $3, $4, $5, $6)
+                returning id, note_id, type, sort_order, text_content, image_url, checked, indent
+            """.trimIndent(),
+        ) {
+            param(noteId, PostgresInt8Serializer)
+            param(block.type, PostgresTextSerializer)
+            param(sortOrders[index], PostgresInt8Serializer)
+            param(block.textContent, PostgresTextSerializer)
+            param(block.checked, PostgresBoolSerializer)
+            param(block.indent, PostgresInt4Serializer)
+        }
+        created.add(ret.firstOrNull() ?: error("can not create note block."))
+    }
+    t.touchNote(noteId)
+    created
+}
+
 /**
  * add block to head if [afterBlockId] is null
  */
@@ -123,7 +174,8 @@ suspend fun PgConnection.createBlockAfter(
     userId: Long,
     noteId: Long,
     noteBlockType: String,
-    afterBlockId: Long?
+    afterBlockId: Long?,
+    indent: Int = 0,
 ): NoteBlockEntity? = transaction { t ->
     if (!t.noteBelongsToUser(userId, noteId)) return@transaction null
 
@@ -133,15 +185,17 @@ suspend fun PgConnection.createBlockAfter(
             insert into note_blocks(
                 note_id,
                 type,
-                sort_order
+                sort_order,
+                indent
             )
-            values ($1, $2, $3)
-            returning id, note_id, type, sort_order, text_content, image_url, checked
+            values ($1, $2, $3, $4)
+            returning id, note_id, type, sort_order, text_content, image_url, checked, indent
         """.trimIndent(),
     ) {
         param(noteId, PostgresInt8Serializer)
         param(noteBlockType, PostgresTextSerializer)
         param(sortOrder, PostgresInt8Serializer)
+        param(indent, PostgresInt4Serializer)
     }
     t.touchNote(noteId)
     ret.firstOrNull() ?: error("can not create note block.")
@@ -170,7 +224,7 @@ suspend fun PgConnection.updateContentForTextBlock(
         update note_blocks
         set text_content = $1
         where id = $2 and note_id = $3
-        returning id, note_id, type, sort_order, text_content, image_url, checked
+        returning id, note_id, type, sort_order, text_content, image_url, checked, indent
         """.trimIndent()
     ) {
         param(content, PostgresTextSerializer)
@@ -213,13 +267,14 @@ data class NoteWithBlockRow(
     val textContent: PgText?,
     val imageUrl: PgText?,
     val checked: PgBool?,
+    val indent: PgInt4?,
 )
 
 suspend fun PgConnection.getNoteByIdAndBlocks(userId: Long, noteId: PgInt8): List<NoteWithBlockRow> {
     val rows = query<NoteWithBlockRow>(
         """
         select n.id, n.title, n.create_at, n.update_at, n.user_id, n.note_folder_id, n.tags,
-               b.id as block_id, b.type, b.sort_order, b.text_content, b.image_url, b.checked
+               b.id as block_id, b.type, b.sort_order, b.text_content, b.image_url, b.checked, b.indent
         from notes n
         left join note_blocks b on b.note_id = n.id
         where n.id = $1 and n.user_id = $2
@@ -293,7 +348,7 @@ suspend fun PgConnection.saveImageToBlockAndChangeTypeToImage(
             type = 'image',
             text_content = NULL
         where id = $2
-        returning id, note_id, type, sort_order, text_content, image_url, checked
+        returning id, note_id, type, sort_order, text_content, image_url, checked, indent
         """.trimIndent(),
     ) {
         param(imageUrl, PostgresTextSerializer)
@@ -317,11 +372,35 @@ suspend fun PgConnection.saveCheckedToBlock(
         set checked = $1,
             type = 'task-list-item'
         where id = $2
-        returning id, note_id, type, sort_order, text_content, image_url, checked
+        returning id, note_id, type, sort_order, text_content, image_url, checked, indent
         """.trimIndent(),
     ) {
         param(checked, PostgresBoolSerializer)
         param(noteBlockId, PostgresInt8Serializer)
+    }
+
+    t.touchNote(noteId)
+    ret.firstOrNull()
+}
+
+suspend fun PgConnection.saveIndentToBlock(
+    userId: Long,
+    noteId: Long,
+    noteBlockId: Long,
+    indent: Int
+): NoteBlockEntity? = transaction { t ->
+    if (!t.blocksBelongsToUser(userId, noteBlockId)) return@transaction null
+    val ret: Flow<NoteBlockEntity> = t.query(
+        """
+        update note_blocks
+        set indent = $1
+        where id = $2 and note_id = $3
+        returning id, note_id, type, sort_order, text_content, image_url, checked, indent
+        """.trimIndent(),
+    ) {
+        param(indent, PostgresInt4Serializer)
+        param(noteBlockId, PostgresInt8Serializer)
+        param(noteId, PostgresInt8Serializer)
     }
 
     t.touchNote(noteId)
@@ -339,7 +418,7 @@ suspend fun PgConnection.updateImageBlock(
     val ret: Flow<NoteBlockEntity> = t.query(
         """
         update note_blocks set image_url = $1 where id = $2
-        returning id, note_id, type, sort_order, text_content, image_url, checked
+        returning id, note_id, type, sort_order, text_content, image_url, checked, indent
         """.trimIndent(),
     ) {
         param(imageUrl, PostgresTextSerializer)
@@ -355,7 +434,8 @@ suspend fun PgConnection.updateNoteBlock(
     noteBlockId: Long,
     noteBlockType: String,
     textContent: String,
-    checked: Boolean = false
+    checked: Boolean = false,
+    indent: Int = 0,
 ): NoteBlockEntity? = transaction { t ->
     if (!t.blocksBelongsToUser(userId, noteBlockId)) return@transaction null
 
@@ -364,13 +444,15 @@ suspend fun PgConnection.updateNoteBlock(
         set 
             type = $1,
             text_content = $2,
-            checked = $3
-        where id = $4
-        returning id, note_id, type, sort_order, text_content, image_url, checked
+            checked = $3,
+            indent = $4
+        where id = $5
+        returning id, note_id, type, sort_order, text_content, image_url, checked, indent
     """.trimIndent()) {
         param(noteBlockType, PostgresTextSerializer)
         param(textContent, PostgresTextSerializer)
         param(checked, PostgresBoolSerializer)
+        param(indent, PostgresInt4Serializer)
         param(noteBlockId, PostgresInt8Serializer)
     }
     t.touchNote(noteId)
@@ -608,6 +690,85 @@ private suspend fun TransactionScope.touchNote(noteId: Long) {
     """.trimIndent()) {
         param(noteId, PostgresInt8Serializer)
     }
+}
+
+private suspend fun TransactionScope.findInsertSortOrders(
+    noteId: Long,
+    afterBlockId: Long?,
+    count: Int,
+): List<Long>? {
+    if (count <= 0) return emptyList()
+
+    @Serializable
+    data class Sort(
+        @SerialName("sort_order") val value: PgInt8
+    )
+
+    if (afterBlockId == null) {
+        val firstSortOrder = query<Sort>(
+            """
+            select sort_order from note_blocks
+            where note_id = $1
+            order by sort_order
+            limit 1
+            """.trimIndent()
+        ) {
+            param(noteId, PostgresInt8Serializer)
+        }.firstOrNull()
+
+        val base = firstSortOrder?.value
+        return if (base == null) {
+            List(count) { i -> (i + 1) * 1000L }
+        } else {
+            List(count) { i -> base - (count - i) * 1000L }
+        }
+    }
+
+    val currentSortOrder = query<Sort>(
+        """
+        select sort_order from note_blocks
+        where note_id = $1 and id = $2
+        """.trimIndent()
+    ) {
+        param(noteId, PostgresInt8Serializer)
+        param(afterBlockId, PostgresInt8Serializer)
+    }.firstOrNull() ?: return null
+
+    val nextSortOrder = query<Sort>(
+        """
+        select sort_order from note_blocks
+        where note_id = $1 AND sort_order > $2
+        order by sort_order
+        limit 1
+        """.trimIndent()
+    ) {
+        param(noteId, PostgresInt8Serializer)
+        param(currentSortOrder.value, PostgresInt8Serializer)
+    }.firstOrNull()
+
+    if (nextSortOrder == null) {
+        return List(count) { i -> currentSortOrder.value + (i + 1) * 1000L }
+    }
+
+    val gap = nextSortOrder.value - currentSortOrder.value
+    if (gap > count) {
+        val step = gap / (count + 1)
+        return List(count) { i -> currentSortOrder.value + step * (i + 1) }
+    }
+
+    val shift = (count + 1) * 1000L
+    exec(
+        """
+        update note_blocks
+        set sort_order = sort_order + $1
+        where note_id = $2 and sort_order > $3
+        """.trimIndent()
+    ) {
+        param(shift, PostgresInt8Serializer)
+        param(noteId, PostgresInt8Serializer)
+        param(currentSortOrder.value, PostgresInt8Serializer)
+    }
+    return List(count) { i -> currentSortOrder.value + (i + 1) * 1000L }
 }
 
 private suspend fun TransactionScope.findInsertSortOrder(noteId: Long, afterBlockId: Long?): Long {
