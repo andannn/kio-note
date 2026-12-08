@@ -59,6 +59,8 @@ enum class BlockType {
     H2,
     H3,
     H4,
+    H5,
+    H6,
     TEXT,
     IMAGE,
     TASK_LIST_ITEM,
@@ -70,6 +72,8 @@ enum class BlockType {
                 this == H2 ||
                 this == H3 ||
                 this == H4 ||
+                this == H5 ||
+                this == H6 ||
                 this == TEXT ||
                 this == CODE ||
                 this == TASK_LIST_ITEM
@@ -114,6 +118,8 @@ sealed interface NoteBlock {
         data class H2(override val blockId: Long, override val text: String) : Text(blockId, text)
         data class H3(override val blockId: Long, override val text: String) : Text(blockId, text)
         data class H4(override val blockId: Long, override val text: String) : Text(blockId, text)
+        data class H5(override val blockId: Long, override val text: String) : Text(blockId, text)
+        data class H6(override val blockId: Long, override val text: String) : Text(blockId, text)
         data class Content(override val blockId: Long, override val text: String) : Text(blockId, text)
     }
 
@@ -423,6 +429,8 @@ private fun NoteBlockEntity.toNoteBlock(): NoteBlock = when (type) {
     NoteBlockEntity.BLOCK_TYPE_H2 -> NoteBlock.Text.H2(blockId = id, textContent ?: "")
     NoteBlockEntity.BLOCK_TYPE_H3 -> NoteBlock.Text.H3(blockId = id, textContent ?: "")
     NoteBlockEntity.BLOCK_TYPE_H4 -> NoteBlock.Text.H4(blockId = id, textContent ?: "")
+    NoteBlockEntity.BLOCK_TYPE_H5 -> NoteBlock.Text.H5(blockId = id, textContent ?: "")
+    NoteBlockEntity.BLOCK_TYPE_H6 -> NoteBlock.Text.H6(blockId = id, textContent ?: "")
     NoteBlockEntity.BLOCK_TYPE_TEXT -> NoteBlock.Text.Content(blockId = id, textContent ?: "")
     NoteBlockEntity.BLOCK_TYPE_IMAGE -> NoteBlock.Image(blockId = id, imageUrl)
     NoteBlockEntity.BLOCK_TYPE_TASK_LIST_ITEM -> NoteBlock.TaskListItem(blockId = id, checked, textContent ?: "")
@@ -438,6 +446,8 @@ private fun BlockType.toEntityType(): String {
         BlockType.H2 -> NoteBlockEntity.BLOCK_TYPE_H2
         BlockType.H3 -> NoteBlockEntity.BLOCK_TYPE_H3
         BlockType.H4 -> NoteBlockEntity.BLOCK_TYPE_H4
+        BlockType.H5 -> NoteBlockEntity.BLOCK_TYPE_H5
+        BlockType.H6 -> NoteBlockEntity.BLOCK_TYPE_H6
         BlockType.TASK_LIST_ITEM -> NoteBlockEntity.BLOCK_TYPE_TASK_LIST_ITEM
         BlockType.CODE -> NoteBlockEntity.BLOCK_TYPE_CODE
     }

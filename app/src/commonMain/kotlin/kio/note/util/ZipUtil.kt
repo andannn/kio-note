@@ -44,6 +44,8 @@ suspend fun WriteZipScope.writeMarkdownFolder(parentFolder: String?, note: Note,
                 is NoteBlock.Text.H2 -> "## ${block.text}"
                 is NoteBlock.Text.H3 -> "### ${block.text}"
                 is NoteBlock.Text.H4 -> "#### ${block.text}"
+                is NoteBlock.Text.H5 -> "##### ${block.text}"
+                is NoteBlock.Text.H6 -> "###### ${block.text}"
                 is NoteBlock.Code -> """
 ```
 ${block.text}

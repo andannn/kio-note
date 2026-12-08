@@ -1,5 +1,4 @@
-function handleAfterSwap(event) {
-    resizeTextBlocks(event.target)
+function handleAfterSwap() {
     highlightCodeBlocks()
 }
 
@@ -367,19 +366,9 @@ function closeMenu(element) {
     menu.removeAttribute('open')
 }
 
-function resizeTextBlock(textarea) {
-    textarea.style.height = 'auto'
-    textarea.style.height = `${textarea.scrollHeight}px`
-}
-
-function resizeTextBlocks(root = document) {
-    root.querySelectorAll('textarea.text-block').forEach(resizeTextBlock)
-    root.querySelectorAll('.text-block').forEach(resizeTextBlock)
-}
-
 function handleMarkdownBlockShortcut(textarea) {
     let value = textarea.value
-    let markdownMarks = ["####", "###", "##", "#", "[x]", "[ ]", "```"]
+    let markdownMarks = ["######", "#####", "####", "###", "##", "#", "[x]", "[ ]", "```"]
 
     const mark = markdownMarks.find(it => value.startsWith(it))
     if (!mark) return false
@@ -414,7 +403,6 @@ function editCodeBlock(block) {
     if (block.classList.contains('is-editing')) return;
     block.classList.add('is-editing');
     const input = block.querySelector('.code-block-editor');
-    resizeTextBlock(input);
     input.focus();
 }
 

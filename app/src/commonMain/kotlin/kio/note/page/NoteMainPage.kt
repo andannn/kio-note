@@ -27,6 +27,8 @@ import kotlin.time.Duration.Companion.seconds
 
 fun TagConsumer<*>.kNoteHead(title: String) {
     head {
+        meta(charset = "utf-8")
+        meta(name = "viewport", content = "width=device-width, initial-scale=1.0")
         script(src = Config.HTMX_MIN_JS) { }
         script(src = Config.APP_JS) { }
         script(src = Config.HIGHLIGHT_JS) { }

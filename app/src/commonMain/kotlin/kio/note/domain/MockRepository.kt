@@ -321,6 +321,8 @@ class MockRepositoryImpl : Repository {
         BlockType.H2 -> H2(id, text)
         BlockType.H3 -> H3(id, text)
         BlockType.H4 -> H4(id, text)
+        BlockType.H5 -> H5(id, text)
+        BlockType.H6 -> H6(id, text)
         BlockType.IMAGE -> Image(id, null)
         BlockType.TASK_LIST_ITEM -> TaskListItem(id, extra == true, text)
         BlockType.CODE -> Code(id, text)
@@ -332,5 +334,7 @@ class MockRepositoryImpl : Repository {
         is NoteBlock.Text.H2 -> this.copy(text = content)
         is NoteBlock.Text.H3 -> this.copy(text = content)
         is NoteBlock.Text.H4 -> this.copy(text = content)
+        is NoteBlock.Text.H5 -> this.copy(text = content)
+        is NoteBlock.Text.H6 -> this.copy(text = content)
     }
 }

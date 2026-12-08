@@ -98,12 +98,12 @@ fun TagConsumer<*>.noteRegister() {
                     +"Create account"
                 }
             }
+        }
 
-            p(classes = "auth-footer") {
-                +"Already have an account? "
-                a(href = "/login") {
-                    +"Sign in"
-                }
+        p(classes = "auth-footer") {
+            +"Already have an account? "
+            a(href = "/login") {
+                +"Sign in"
             }
         }
     }

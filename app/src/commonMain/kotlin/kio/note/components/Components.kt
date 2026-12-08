@@ -16,7 +16,7 @@ import kio.note.util.hxVals
 import kotlinx.html.*
 
 fun TagConsumer<*>.noteMainContentEmpty() {
-    p { +"Select a note" }
+    p(classes = "note-editor-empty") { +"Select a note" }
 }
 
 fun TagConsumer<*>.noteAsideMenu(selectedNoteId: Long? = null) {
@@ -398,7 +398,6 @@ private fun TagConsumer<*>.taskListItemBlock(
             attributes["data-note-id"] = noteId.toString()
             attributes["data-block-id"] = block.blockId.toString()
 
-            attributes["oninput"] = "resizeTextBlock(this)"
             attributes["onkeydown"] = "handleTextBlockKeyDown(event, this)"
 
             +block.text
@@ -449,7 +448,6 @@ private fun TagConsumer<*>.codeNoteBlock(
             hxPost = "/notes/$noteId/blocks/${block.blockId}/text"
             hxTrigger = "input changed delay:1s, change"
             hxSwap = "none"
-            attributes["oninput"] = "resizeTextBlock(this)"
             attributes["onblur"] = "previewCodeBlock(this)"
             +block.text
         }
@@ -467,6 +465,8 @@ private fun TagConsumer<*>.textNoteBlock(
         is NoteBlock.Text.H2 -> "text-block text-t2"
         is NoteBlock.Text.H3 -> "text-block text-t3"
         is NoteBlock.Text.H4 -> "text-block text-t4"
+        is NoteBlock.Text.H5 -> "text-block text-t5"
+        is NoteBlock.Text.H6 -> "text-block text-t6"
     }
     textArea(classes = blockClass) {
         id = "block-input-${block.blockId}"
@@ -481,7 +481,6 @@ private fun TagConsumer<*>.textNoteBlock(
         attributes["data-note-id"] = noteId.toString()
         attributes["data-block-id"] = block.blockId.toString()
 
-        attributes["oninput"] = "resizeTextBlock(this)"
         attributes["onkeydown"] = "handleTextBlockKeyDown(event, this)"
 
         +block.text
@@ -493,6 +492,8 @@ private val blockTypes = listOf(
     "h2",
     "h3",
     "h4",
+    "h5",
+    "h6",
     "text",
     "image",
     "task_list_item",
@@ -641,6 +642,8 @@ private fun TagConsumer<*>.addBlockMenu(
                         "h2" -> +"H2"
                         "h3" -> +"H3"
                         "h4" -> +"H4"
+                        "h5" -> +"H5"
+                        "h6" -> +"H6"
                         "text" -> +"Text"
                         "image" -> +"Image"
                         "task_list_item" -> +"TODO List"

@@ -226,6 +226,8 @@ private suspend fun CallContext.handleChangeTextBlockType() {
 
 private fun parseBlockTypeAndTextContent(text: String): Triple<BlockType?, String, Any?> {
     return when {
+        text.startsWith("######") -> Triple(BlockType.H6, text.removePrefix("######"), null)
+        text.startsWith("#####") -> Triple(BlockType.H5, text.removePrefix("#####"), null)
         text.startsWith("####") -> Triple(BlockType.H4, text.removePrefix("####"), null)
         text.startsWith("###") -> Triple(BlockType.H3, text.removePrefix("###"), null)
         text.startsWith("##") -> Triple(BlockType.H2, text.removePrefix("##"), null)
