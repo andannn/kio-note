@@ -104,7 +104,7 @@ fun TagConsumer<*>.folderNameEditor(folder: NoteFolder) {
             name = "name"
             value = folder.name
             attributes["aria-label"] = "Folder name"
-            attributes["data-autofocus"] = "true"
+            this.autoFocus = true
             attributes["onfocus"] = "this.select(); this.removeAttribute('onfocus')"
 
             hxPost = "/notes/folders/${folder.id}/name-commit"
@@ -173,7 +173,7 @@ fun TagConsumer<*>.noteItem(
     }
 }
 
-fun TagConsumer<*>.noteContent(note: Note, focusFirstBlock: Boolean) {
+fun TagConsumer<*>.noteContent(note: Note, focusTitle: Boolean = false) {
     article(classes = "note-document") {
         hiddenInput {
             id = "current-note-id"
@@ -191,6 +191,10 @@ fun TagConsumer<*>.noteContent(note: Note, focusFirstBlock: Boolean) {
                 attributes["oninput"] = "resizeTextBlock(this)"
                 attributes["onkeydown"] = "handleTitleKeyDown(event, this)"
                 attributes["data-note-id"] = note.id.toString()
+                this.autoFocus = focusTitle
+                if (focusTitle) {
+                    attributes["onfocus"] = "this.select(); this.removeAttribute('onfocus')"
+                }
 
                 +note.title
             }
@@ -203,12 +207,8 @@ fun TagConsumer<*>.noteContent(note: Note, focusFirstBlock: Boolean) {
             if (note.blocks.isEmpty()) {
                 emptyNoteBlocks(note.id)
             } else {
-                note.blocks.forEachIndexed { index, block ->
-                    if (index == 0 && focusFirstBlock) {
-                        noteBlock(note.id, block, autoFocus = true)
-                    } else {
-                        noteBlock(note.id, block, autoFocus = false)
-                    }
+                note.blocks.forEach { block ->
+                    noteBlock(note.id, block, autoFocus = false)
                 }
             }
         }
@@ -274,7 +274,7 @@ fun TagConsumer<*>.noteTagEditor(noteId: Long) {
             maxLength = "40"
             autoComplete = "off"
             attributes["aria-label"] = "New tag"
-            attributes["data-autofocus"] = "true"
+            this.autoFocus = true
             hxPost = "/notes/$noteId/tags"
             hxTrigger = "keydown[key=='Enter' && !isComposing], blur"
             hxTarget = "#note-tags-$noteId"
@@ -309,7 +309,7 @@ private fun TagConsumer<*>.imageNoteBlock(
         attributes["onkeydown"] = "handleImageBlockKeyDown(event, this)"
 
         if (autoFocus) {
-            attributes["data-autofocus"] = "true"
+            attributes["autofocus"] = "autofocus"
         }
 
         if (block.url == null) {

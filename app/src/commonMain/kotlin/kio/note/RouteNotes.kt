@@ -107,7 +107,7 @@ private suspend fun CallContext.handleNewNote() {
             this.id = "note-content"
             hxSwapOob = "innerHTML"
 
-            noteContent(newNote, focusFirstBlock = true)
+            noteContent(newNote, focusTitle = true)
         }
     }
 }
@@ -170,7 +170,7 @@ private suspend fun CallContext.handleGetNote() {
 
     respondHtml {
         title { +"${note.title} - Knote" }
-        noteContent(note, focusFirstBlock = false)
+        noteContent(note, focusTitle = false)
     }
 }
 

@@ -1,7 +1,10 @@
-document.addEventListener('htmx:afterSwap', event => {
+function handleAfterSwap(event) {
     resizeTextBlocks(event.target)
-    focusAutoFocusBlock(event.target)
-})
+    highlightCodeBlocks()
+}
+
+document.addEventListener('htmx:afterSwap', handleAfterSwap)
+document.addEventListener('htmx:oobAfterSwap', handleAfterSwap)
 
 document.addEventListener('click', event => {
     if (event.target.closest('.menu')) {
@@ -373,19 +376,6 @@ function resizeTextBlocks(root = document) {
     root.querySelectorAll('.text-block').forEach(resizeTextBlock)
 }
 
-function focusAutoFocusBlock(root = document) {
-    const element = root.matches?.('[data-autofocus="true"]')
-        ? root
-        : root.querySelector?.('[data-autofocus="true"]')
-
-    if (!element) {
-        return
-    }
-
-    element.focus()
-    element.removeAttribute('data-autofocus')
-}
-
 function handleMarkdownBlockShortcut(textarea) {
     let value = textarea.value
     let markdownMarks = ["####", "###", "##", "#", "[x]", "[ ]", "```"]
@@ -418,7 +408,6 @@ function highlightCodeBlocks() {
 }
 
 document.addEventListener('DOMContentLoaded', highlightCodeBlocks);
-document.addEventListener('htmx:afterSwap', highlightCodeBlocks);
 
 function editCodeBlock(block) {
     if (block.classList.contains('is-editing')) return;
